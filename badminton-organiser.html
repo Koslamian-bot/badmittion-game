@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Badminton match maker</title>
+<meta name="claude:search" content="A badminton tournament organiser. Add any number of players, pick singles or doubles, round robin, knockout or rotating partners, enter scores and see standings and the winner.">
+<style>
+:root{--bg:#eef3ef;--card:#fff;--ink:#10261d;--mute:#5a6d63;--court:#14684a;--line:#c9d8cf;--shuttle:#f2c230;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1a15;--card:#15261f;--ink:#e8f2ec;--mute:#9db3a8;--line:#2c443a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0d1a15;--card:#15261f;--ink:#e8f2ec;--mute:#9db3a8;--line:#2c443a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}
+header{background:var(--court);color:#fff;border:3px solid #fff;outline:6px solid var(--court);margin:8px 6px 22px;padding:18px;text-align:center}
+h1{margin:0;font-size:1.6rem}h2{font-size:1.15rem;margin:0 0 10px}h3{margin:14px 0 6px;font-size:1rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px}
+button{cursor:pointer}button.go{background:var(--court);color:#fff;border-color:var(--court)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>input[type=text],.row>select{flex:1;min-width:0}
+.chip{border:1px solid var(--line);border-radius:20px;padding:4px 4px 4px 12px}.chip button{border:0;padding:0 8px}
+.m{display:grid;grid-template-columns:1fr 52px 52px 1fr;gap:6px;align-items:center;border-top:1px solid var(--line);padding:8px 0}
+.m input{width:100%;padding:7px 2px;text-align:center}.m span:last-child{text-align:right}
+.w{font-weight:700;box-shadow:inset 0 -.45em var(--shuttle)}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}td,th{padding:6px;text-align:right;border-top:1px solid var(--line)}td:nth-child(2),th:nth-child(2){text-align:left}
+.champ{background:var(--shuttle);color:#10261d;text-align:center;font-weight:700;font-size:1.25rem}
+p.n{color:var(--mute);margin:8px 0 0;font-size:.92rem}
+#live{position:fixed;inset:0;background:var(--bg);z-index:5;flex-direction:column;gap:10px;padding:calc(env(safe-area-inset-top,0px) + 12px) 12px calc(env(safe-area-inset-bottom,0px) + 12px)}#live:not([hidden]){display:flex}
+.side{flex:1;min-height:0;background:var(--court);color:#fff;border:3px solid #fff;display:flex;flex-direction:column;justify-content:center;align-items:center;touch-action:manipulation}.side b{font-size:5rem;line-height:1.1}.side:active{background:#0e4d35}
+.tree{display:flex;gap:24px;overflow-x:auto;padding-bottom:6px}.col{display:flex;flex-direction:column;flex:0 0 160px}.col>b{text-align:center;font-size:.9rem}
+.col>div{flex:1;display:flex;align-items:center;position:relative;min-height:74px;padding:4px 0}
+.box{width:100%;border:2px solid var(--court);border-radius:6px;font-size:.85rem;overflow-wrap:anywhere}.box p{display:flex;justify-content:space-between;gap:6px;margin:0;padding:4px 6px}.box p+p{border-top:1px solid var(--line)}
+.col:not(:first-child)>div::before,.col:not(:last-child)>div::after{content:"";position:absolute;width:12px;border:0 solid var(--mute)}
+.col:not(:first-child)>div::before{left:-12px;top:50%;border-top-width:2px}
+.col:not(:last-child)>div::after{right:-12px;height:50%;border-right-width:2px}
+.col:not(:last-child)>div:nth-of-type(odd)::after{top:50%;border-top-width:2px}.col:not(:last-child)>div:nth-of-type(even)::after{bottom:50%;border-bottom-width:2px}
+.tm{display:flex;justify-content:space-between;gap:8px;margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Badminton match maker</h1></header>
+<section>
+<h2>Players</h2>
+<form class="row" id="add"><input type="text" id="name" placeholder="Name (or several, comma separated)" aria-label="Player names"><button class="go">Add</button></form>
+<div class="row" id="players" style="margin-top:10px"></div>
+</section>
+<section>
+<h2>Format</h2>
+<div class="row"><select id="fmt" aria-label="Format">
+<option value="srr">Singles: everyone plays everyone</option>
+<option value="sko">Singles: knockout</option>
+<option value="rot">Doubles: rotating partners</option>
+<option value="drr">Doubles: fixed teams, all play all</option>
+<option value="dko">Doubles: fixed teams, knockout</option>
+</select><button class="go" id="start">Make matches</button></div>
+<p class="n" id="hint"></p><p class="n" id="msg" role="alert"></p>
+</section>
+<div id="game"></div>
+<button id="reset">Clear everything</button>
+</main>
+<div id="live" hidden></div>
+<script>
+const $=id=>document.getElementById(id),KEY='badminton-v1';
+let S={players:[],t:null,fmt:'srr'};
+try{S=JSON.parse(localStorage.getItem(KEY))||S}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const HINTS={srr:'Every pair meets once. Fair, but long with many players.',sko:'Lose once and you’re out. Spare players get a bye.',rot:'Best for odd numbers: partners change, extra players take turns resting, and each person scores individually.',drr:'Random teams. With an odd number, one team has three people who take turns.',dko:'Random teams in a knockout. With an odd number, one team has three people who take turns.'};
+
+function addRotating(count){
+  const t=S.t,all=S.players;
+  const played={},mate={},opp={};
+  const k=(a,b)=>[a,b].sort().join('|'),bump=(o,x)=>o[x]=(o[x]||0)+1;
+  const note=m=>{[...m.a,...m.b].forEach(p=>bump(played,p));bump(mate,k(...m.a));bump(mate,k(...m.b));m.a.forEach(x=>m.b.forEach(y=>bump(opp,k(x,y))))};
+  t.matches.forEach(note);
+  for(let n=0;n<count;n++){
+    const [a,b,c,d]=shuffle(all).sort((x,y)=>(played[x]||0)-(played[y]||0));
+    const cost=m=>10*((mate[k(...m.a)]||0)+(mate[k(...m.b)]||0))+m.a.reduce((s,x)=>s+m.b.reduce((u,y)=>u+(opp[k(x,y)]||0),0),0);
+    const m=[{a:[a,b],b:[c,d]},{a:[a,c],b:[b,d]},{a:[a,d],b:[b,c]}].sort((x,y)=>cost(x)-cost(y))[0];
+    t.matches.push(m);note(m);
+  }
+}
+function spread(ms){
+  let best,low=Infinity;
+  for(let n=0;n<300;n++){
+    const pool=shuffle(ms),out=[],last={};let score=0;
+    while(pool.length){
+      const i=out.length;
+      const cost=m=>[...m.a,...m.b].reduce((s,p)=>{const g=i-(last[p]??-1);return s+(last[p]===i-1?1000:0)+(last[p]===i-1?0:-g*g)},0);
+      let k=0;pool.forEach((m,j)=>{if(cost(m)<cost(pool[k]))k=j});
+      const m=pool.splice(k,1)[0];
+      [...m.a,...m.b].forEach(p=>{const g=i-(last[p]??-1);score+=g*g+(last[p]===i-1?1000:0);last[p]=i});
+      out.push(m);
+    }
+    if(score<low){low=score;best=out}
+  }
+  return best;
+}
+function bracket(sides){
+  let seeds=[1];while(seeds.length<sides.length){const L=seeds.length*2+1;seeds=seeds.flatMap(x=>[x,L-x])}
+  return seeds.map(x=>sides[x-1]||null);
+}
+let playoffTeams=[];
+function start(){
+  const f=$('fmt').value,n=S.players.length,need=f==='rot'?4:f[0]==='d'?4:2;
+  if(n<need){$('msg').textContent=`Add at least ${need} players for this format.`;return}
+  if(S.t&&S.t.matches.some(m=>m.sa!=null)||S.t&&Object.keys(S.t.ko||{}).length){
+    if($('start').dataset.sure!=='1'){$('start').dataset.sure='1';$('msg').textContent='This erases the current scores. Press “Make matches” again to confirm.';return}
+  }
+  $('start').dataset.sure='';$('msg').textContent='';
+  const p=shuffle(S.players),t={f,matches:[],ko:{}};
+  if(f==='rot'){S.t=t;addRotating(n===4?3:n)}
+  else{
+    if(f[0]==='d'){const teams=[];for(let i=0;i+1<p.length;i+=2)teams.push([p[i],p[i+1]]);if(n%2)teams[teams.length-1].push(p[n-1]);S.draft={f,teams};S.t=null;save();render();return}
+    t.sides=p.map(x=>[x]);
+    build(t);
+  }
+  S.draft=null;save();render();
+}
+function build(t){
+  const f=t.f;
+    const N=t.sides.length;
+    if(f.endsWith('rr'))for(let i=0;i<N;i++)for(let j=i+1;j<N;j++)t.matches.push({a:t.sides[i],b:t.sides[j]});
+    if(f.endsWith('rr'))t.matches=spread(t.matches);
+    else t.slots=bracket(t.sides);
+  S.t=t;
+}
+function confirmTeams(){
+  const d=S.draft;
+  if(d.teams.some(x=>x.length<2||x.length>3)){$('msg').textContent='Each team needs 2 or 3 players. Move players and confirm again.';return}
+  $('msg').textContent='';S.draft=null;
+  if(d.top){S.t.slots=bracket(d.teams.slice(0,d.top));S.t.ko={}}
+  else build({f:d.f,sides:d.teams,matches:[],ko:{}});
+  save();render();
+}
+function draftView(){
+  const d=S.draft;
+  return '<section><h2>Check the teams</h2><p class="n">To change a team, pick another team number beside a player. No matches are made until you confirm.</p>'+
+    d.teams.map((team,i)=>`<h3>Team ${i+1}${d.top&&i>=d.top?' (does not qualify)':''}</h3>`+team.map((p,j)=>`<div class="tm"><span>${esc(p)}</span><select data-move="${i}-${j}" aria-label="Team for ${esc(p)}">${d.teams.map((_,k)=>`<option value="${k}" ${k===i?'selected':''}>Team ${k+1}</option>`).join('')}</select></div>`).join('')).join('')+
+    `<div class="row" style="margin-top:14px"><button class="go" data-act="ok">Teams are perfect, make matches</button>${d.top?'<button data-act="cancel">Back to league</button>':'<button data-act="again">Shuffle again</button>'}</div></section>`;
+}
+function tree(out,champ){
+  const score=(m,s,k)=>`<p><span class="${winner(m)===s&&s?'w':''}">${nm(s)}</span><b>${m[k]??''}</b></p>`;
+  return '<section><h2>Bracket</h2><div class="tree">'+out.map((ms,r)=>`<div class="col"><b>${r===out.length-1?'Final':r===out.length-2?'Semi-finals':r===out.length-3?'Quarter-finals':'Round '+(r+1)}</b>`+ms.map(m=>`<div><div class="box">${m.bye?`<p><span>${nm(m.bye)}</span><span>bye</span></p>`:score(m,m.a,'sa')+score(m,m.b,'sb')}</div></div>`).join('')+'</div>').join('')+`<div class="col"><b>Champion</b><div><div class="box"><p>${champ?'🏆 '+nm(champ):'To be decided'}</p></div></div></div></div></section>`;
+}
+const nm=s=>s?esc(s.join(' + ')):'To be decided';
+const winner=m=>m.live||m.sa==null||m.sb==null||m.sa===m.sb?null:m.sa>m.sb?m.a:m.b;
+function card(m,id){
+  const w=winner(m),off=m.a&&m.b?'':'disabled';
+  const inp=(s,v)=>`<input type="number" min="0" inputmode="numeric" data-id="${id}" data-s="${s}" value="${v??''}" aria-label="Score for ${nm(s==='sa'?m.a:m.b)}" ${off}>`;
+  return `<div class="m"><span><span class="${w&&w===m.a?'w':''}">${nm(m.a)}</span></span>${inp('sa',m.sa)}${inp('sb',m.sb)}<span><span class="${w&&w===m.b?'w':''}">${nm(m.b)}</span></span></div>`+(off?'':`<button data-live="${id}">${m.live?'Resume':'Score live'}</button>`)+(!m.live&&m.sa!=null&&m.sa===m.sb?'<p class="n">A match can’t end level. Fix one score.</p>':'');
+}
+function rounds(){
+  let cur=S.t.slots,out=[],r=0;
+  while(cur.length>1){
+    const next=[],ms=[];
+    for(let i=0;i<cur.length;i+=2){
+      const a=cur[i],b=cur[i+1],id=r+'-'+i/2;
+      if(r===0&&(!a||!b)){next.push(a||b);ms.push({bye:a||b});continue}
+      const m={a,b,id},s=S.t.ko[id];
+      if(s&&s.key===JSON.stringify([a,b])){m.sa=s.sa;m.sb=s.sb;m.live=s.live}
+      ms.push(m);next.push(winner(m));
+    }
+    out.push(ms);cur=next;r++;
+  }
+  return {out,champ:cur[0]};
+}
+function render(){
+  $('players').innerHTML=S.players.map((p,i)=>`<span class="chip">${esc(p)} <button data-del="${i}" aria-label="Remove ${esc(p)}">×</button></span>`).join('')||'<p class="n">No players yet. Add everyone who’s here.</p>';
+  $('fmt').value=S.fmt;$('hint').textContent=HINTS[S.fmt];
+  const t=S.t;if(S.draft){$('game').innerHTML=draftView();return}
+  if(!t){$('game').innerHTML='';return}
+  let h='';
+  if(t.slots){
+    const {out,champ}=rounds();
+    if(champ)h+=`<section class="champ">🏆 ${nm(champ)} wins the tournament</section>`;
+    h+=tree(out,champ)+`<section><h2>${t.matches.length?'Playoff scores':'Knockout scores'}</h2>`+out.map((ms,r)=>`<h3>${r===out.length-1?'Final':r===out.length-2?'Semi-finals':r===out.length-3?'Quarter-finals':'Round '+(r+1)}</h3>`+ms.map(m=>m.bye?`<p class="n">${nm(m.bye)} gets a bye</p>`:card(m,m.id)).join('')).join('')+(t.matches.length?'<p><button id="back">Cancel playoffs and edit league scores</button></p>':'')+'</section>';
+  }
+  if(t.matches.length){
+    const rows={},keys=t.f==='rot'?S.players.map(p=>[p]):t.sides;
+    keys.forEach(s=>rows[s.join(' + ')]={s,n:s.join(' + '),p:0,w:0,d:0});
+    t.matches.forEach(m=>{if(!winner(m))return;[[m.a,m.sa-m.sb],[m.b,m.sb-m.sa]].forEach(([s,d])=>(t.f==='rot'?s:[s.join(' + ')]).forEach(x=>{const r=rows[x]||(rows[x]={s:[x],n:x,p:0,w:0,d:0});r.p++;r.d+=d;if(d>0)r.w++}))});
+    const list=Object.values(rows),rate=r=>r.p?r.w/r.p:0,avg=r=>r.p?r.d/r.p:0;
+    list.sort(t.f==='rot'?(a,b)=>rate(b)-rate(a)||avg(b)-avg(a):(a,b)=>b.w-a.w||b.d-a.d);
+    if(!t.slots&&t.matches.every(winner)){
+      if(t.f==='rot'){
+        const names=list.map(r=>r.n),half=Math.floor(names.length/2);
+        playoffTeams=Array.from({length:half},(_,i)=>[names[i],names[2*half-1-i]]);
+        if(names.length%2)playoffTeams[0].push(names[names.length-1]);
+      }else playoffTeams=list.map(r=>r.s);
+      const N=Math.min(8,playoffTeams.length),btn=(n,label)=>`<button class="go" data-top="${n}">${label}</button>`;
+      h+=`<section><h2>League over. Choose the playoffs</h2><div class="row">`+
+        (N<3?btn(2,'Play the final'):btn(Math.min(4,N),'Semi-finals and final')+(N>4?btn(N,'Quarter-finals, semis and final'):''))+
+        `</div><p class="n">${N<3?'Semi-finals need at least 3 teams.':N<5?'Quarter-finals need at least 5 teams.':'Quarter-finals are optional. Top teams get any byes.'}${t.f==='rot'?' Players are paired strongest with weakest, based on the standings.':''}</p></section>`;
+    }
+    if(!t.slots)h+='<section><h2>Matches</h2>'+t.matches.map((m,i)=>`<h3>Match ${i+1}</h3>`+card(m,i)).join('')+(t.f==='rot'?'<button id="more">Add 2 more matches</button>':'')+'</section>';
+    h+=`<section><h2>Standings</h2><div class="wrap"><table><tr><th>#</th><th>${t.f[0]==='s'||t.f==='rot'?'Player':'Team'}</th><th>Played</th><th>Won</th><th>Point diff</th></tr>`+list.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.n)}</td><td>${r.p}</td><td>${r.w}</td><td>${r.d>0?'+':''}${r.d}</td></tr>`).join('')+'</table></div></section>';
+  }
+  $('game').innerHTML=h;
+}
+const find=id=>S.t.slots?rounds().out.flat().find(x=>x.id===String(id)):S.t.matches[id];
+function setScore(id,c){
+  const m=find(id);
+  if(S.t.slots)S.t.ko[id]={key:JSON.stringify([m.a,m.b]),sa:m.sa,sb:m.sb,live:m.live,...c};else Object.assign(m,c);
+  save();
+}
+let liveId=null,hist=[];
+const over=(a,b)=>a!==b&&(Math.max(a,b)>=30||Math.max(a,b)>=21&&Math.abs(a-b)>=2);
+function drawLive(){
+  const m=find(liveId),a=m.sa||0,b=m.sb||0,done=over(a,b);
+  const side=(k,t,v)=>`<button class="side" data-pt="${k}"><span>${nm(t)}</span><b>${v}</b></button>`;
+  $('live').innerHTML=side('sa',m.a,a)+`<div role="status" style="text-align:center">${done?'🏆 '+nm(a>b?m.a:m.b)+' wins':'Tap a side to give it a point'}</div>`+side('sb',m.b,b)+`<div class="row" style="justify-content:center"><button data-act="undo">Undo point</button><button data-act="end">Finish match</button><button data-act="back">Back</button></div>`;
+}
+$('live').onclick=e=>{
+  const el=e.target.closest('button');if(!el)return;
+  const {pt,act}=el.dataset,m=find(liveId),a=m.sa||0,b=m.sb||0;
+  if(pt){
+    if(over(a,b))return;
+    hist.push([a,b]);
+    const c={sa:a+(pt==='sa'),sb:b+(pt==='sb'),live:true};c.live=!over(c.sa,c.sb);setScore(liveId,c);navigator.vibrate?.(30);
+  }else if(act==='undo'){
+    const p=hist.pop();if(p)setScore(liveId,{sa:p[0],sb:p[1],live:true});
+  }else{
+    if(act==='end'&&a!==b)setScore(liveId,{live:false});
+    else if(act==='end'){el.textContent='Scores are level';return}
+    $('live').hidden=true;render();return;
+  }
+  drawLive();
+};
+$('add').onsubmit=e=>{e.preventDefault();$('name').value.split(',').map(s=>s.trim()).filter(Boolean).forEach(n=>{if(!S.players.some(p=>p.toLowerCase()===n.toLowerCase()))S.players.push(n);S.draft=null});$('name').value='';save();render()};
+$('players').onclick=e=>{const i=e.target.dataset.del;if(i==null)return;S.players.splice(i,1);S.draft=null;save();render();if(S.t)$('msg').textContent='Press “Make matches” to redraw without that player.'};
+$('fmt').onchange=e=>{S.fmt=e.target.value;S.draft=null;save();render();$('hint').textContent=HINTS[S.fmt]};
+$('start').onclick=start;
+$('game').onclick=e=>{const top=e.target.dataset.top;
+  const d=S.draft,act=e.target.dataset.act;
+  if(d&&act==='ok'){confirmTeams();return}
+  if(d&&act==='cancel'){S.draft=null;save();render();return}
+  if(d&&act==='again'){start();return}
+  if(top&&S.t.f==='rot'){S.draft={f:'rot',teams:playoffTeams.map(x=>[...x]),top:+top};save();render();return}
+  if(top){S.t.slots=bracket(playoffTeams.slice(0,+top));S.t.ko={};save();render();return}
+  if(e.target.id==='back'){delete S.t.slots;S.t.ko={};save();render();return}
+  const l=e.target.dataset.live;if(l!=null){liveId=l;hist=[];$('live').hidden=false;drawLive();return}if(e.target.id==='more'){addRotating(2);save();render()}};
+$('game').onchange=e=>{
+  const {id,s,move}=e.target.dataset;
+  if(move){const [i,j]=move.split('-').map(Number),[p]=S.draft.teams[i].splice(j,1);S.draft.teams[+e.target.value].push(p);save();render();return}
+  if(!s)return;
+  const v=e.target.value===''?null:Math.max(0,Math.floor(+e.target.value));
+  setScore(id,{[s]:v,live:false});
+  setTimeout(()=>{const f=document.activeElement?.dataset,q=f&&f.s?`input[data-id="${f.id}"][data-s="${f.s}"]`:null;render();if(q)document.querySelector(q)?.focus()},0);
+};
+$('reset').onclick=e=>{const b=e.target;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Press again to erase players and scores';return}b.dataset.sure='';b.textContent='Clear everything';S={players:[],t:null,fmt:'srr'};save();render()};
+render();
+</script>
+</body>
+</html>
